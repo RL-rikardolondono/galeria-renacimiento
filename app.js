@@ -61,7 +61,7 @@ function hero() {
   ver(0); setInterval(() => ver((hi + 1) % lista.length), 6000);
 }
 // ---------- joyas ----------
-const waJoya = t => 'https://wa.me/' + WA + '?text=' + encodeURIComponent('Hola, quiero preguntar por la joya «' + t + '» de Colombian Green Emerald.');
+const waJoya = t => 'https://wa.me/' + WA + '?text=' + encodeURIComponent('Hola, quiero preguntar por la joya «' + t + '» de Colombian Green Emeralds.');
 const ORDEN_JOYAS = ['Anillos', 'Aretes', 'Cadenas y dijes', 'Pulseras', 'Juegos', 'Otras'];
 const catJoya = x => ({ 'Anillo': 'Anillos', 'Topitos (aretes)': 'Aretes', 'Aretes': 'Aretes', 'Cadena': 'Cadenas y dijes', 'Dije': 'Cadenas y dijes', 'Pulsera': 'Pulseras', 'Juego': 'Juegos' })[x.tipo] || 'Otras';
 let catJ = 'Todas';
@@ -98,7 +98,7 @@ function fichaJoya(id) {
   $('#modal').innerHTML = `<div class="izq joya-izq"><img id="fotoGrande" src="${esc(fotos[0] || '')}" alt="${esc(j.titulo)}">
     ${fotos.length > 1 ? `<div class="miniaturas">${fotos.map((f, k) => `<button data-f="${k}" class="${k ? '' : 'on'}"><img src="${esc(f)}" alt="Foto ${k + 1}"></button>`).join('')}</div>` : ''}</div>
   <div class="der"><button class="cerrar" aria-label="Cerrar">×</button>
-    <p class="sobre">Sala de joyas · Colombian Green Emerald</p><h2>${esc(j.titulo)}</h2>
+    <p class="sobre">Sala de joyas · Colombian Green Emeralds</p><h2>${esc(j.titulo)}</h2>
     ${j.tipo ? `<p class="au">${esc(j.tipo)}</p>` : ''}<p>${esc(j.detalle || '')}</p>
     ${j.descripcion ? `<p>${esc(j.descripcion)}</p>` : ''}
     <p class="pr-grande">${v ? 'Esta pieza ya se vendió' : j.precio ? pesos(j.precio) : 'Precio a consultar'}</p>
@@ -331,7 +331,7 @@ function retorno() {
 }
 // ---------- textos legales ----------
 const LEGAL = {
-  terminos: ['Términos y condiciones', `<p>Galería Renacimiento es una iniciativa de SkyNet Genesis (Colombia). Las obras de arte que ofrecemos son de dominio público; vendemos nuestras reproducciones, archivos preparados y ediciones propias. Las joyas de la Sala de joyas son piezas únicas de Colombian Green Emerald.</p>
+  terminos: ['Términos y condiciones', `<p>Galería Renacimiento es una iniciativa de SkyNet Genesis (Colombia). Las obras de arte que ofrecemos son de dominio público; vendemos nuestras reproducciones, archivos preparados y ediciones propias. Las joyas de la Sala de joyas son piezas únicas de Colombian Green Emeralds.</p>
   <h3>Descargas digitales</h3><p>Se entregan por correo con un enlace personal válido por 30 días y 5 descargas. Son para uso personal: impresión doméstica, fondos de pantalla o decoración propia.</p>
   <h3>Láminas impresas</h3><p>Se imprimen bajo pedido en Colombia, en la mejor calidad, y se envían sin marco en un empaque especial que las protege. El precio incluye el envío por Interrapidísimo con seguro. La entrega toma de 3 a 8 días hábiles.</p>
   <h3>Joyas</h3><p>Cada joya es una pieza única con esmeralda natural colombiana montada en plata 925. Se entrega con certificado y se envía por Interrapidísimo con seguro; el número de guía llega a su correo.</p>
