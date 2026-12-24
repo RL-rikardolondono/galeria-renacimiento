@@ -92,7 +92,6 @@ textarea{min-height:120px;resize:vertical;line-height:1.6}
 .barra-prog{height:8px;background:var(--azul-claro);border-radius:6px;overflow:hidden;margin-top:6px}.barra-prog i{display:block;height:100%;background:var(--verde);width:0}
 .estado-arch{font-size:.85rem;font-weight:700}.estado-arch.si{color:var(--verde-osc)}.estado-arch.no{color:var(--rojo)}
 </style>
-<script src="https://skynetgenesis.com/pago-exterior.js" defer></script>
 </head>
 <body>
 <header class="barra"><div class="barra__in">
@@ -114,7 +113,7 @@ textarea{min-height:120px;resize:vertical;line-height:1.6}
       <input type="email" id="ing-correo" autocomplete="username">
       <label for="ing-clave">Contraseña</label>
       <div class="clave-caja"><input type="password" id="ing-clave" autocomplete="current-password"><button type="button" class="ojo" data-ojo="ing-clave">Mostrar</button></div>
-      <label class="chk"><input type="checkbox" id="recordar" checked> Recordar en este equipo (no lo marque en computadores ajenos)</label>
+      <label class="chk"><input type="checkbox" id="recordar"> Recordar en este equipo (no lo marque en computadores ajenos)</label>
       <div id="aviso-ingreso"></div>
       <div class="pie-acciones"><button class="boton b-principal b-grande" id="btn-entrar" type="button">Entrar</button></div>
       <p class="ayuda" style="margin-top:14px"><a href="#" id="btn-olvido">¿Olvidó su contraseña?</a> · <a href="#" id="btn-primera">¿Primera vez? Crear mi contraseña</a></p>
@@ -267,7 +266,7 @@ function pesos(n) { return '$' + Math.round(+n || 0).toLocaleString('es-CO'); }
 function hoyISO() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function fechaHora(s) { var d = new Date(s * 1000); return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }); }
 function slug(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'item'; }
-function idUnico(base, lista) { var s = slug(base), n = 2, id = s; while (lista.some(function (x) { return x.id === id; })) id = s + '-' + (n++); return id; }
+function idUnico(base, lista) { var s = slug(base), n = 2, id = s; while (lista.some(function (x) { return x.id === id; }) || estado.vendidas.indexOf(id) >= 0) id = s + '-' + (n++); return id; }
 function boton(txt, clases, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'boton ' + clases; b.textContent = txt; b.onclick = fn; return b; }
 function srcImagen(r) { return nuevasImagenes[r] || (/^(https?:|data:)/.test(r) ? r : '/' + String(r || '').replace(/^\//, '')); }
 document.addEventListener('click', function (e) { var b = e.target.closest('[data-ojo]'); if (!b) return; var i = $(b.getAttribute('data-ojo')); var ver = i.type === 'password'; i.type = ver ? 'text' : 'password'; b.textContent = ver ? 'Ocultar' : 'Mostrar'; });
@@ -277,7 +276,7 @@ function gh(ruta, op) {
   op = op || {};
   var h = { 'Authorization': 'Bearer ' + estado.llave, 'Accept': op.accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   if (op.body) h['Content-Type'] = 'application/json';
-  return fetch(ruta.indexOf('http') === 0 ? ruta : API + ruta, { method: op.method || 'GET', headers: h, body: op.body ? JSON.stringify(op.body) : undefined, cache: 'no-store' })
+  return fetch(ruta.indexOf('http') === 0 ? ruta : API + ruta, { method: op.method || 'GET', headers: h, body: op.body ? JSON.stringify(op.body) : undefined, cache: 'no-store', signal: AbortSignal.timeout(180000) })
     .then(function (r) {
       if (op.accept === 'application/vnd.github.raw') return r.ok ? r.text() : r.text().then(function (t) { throw errorGH(r.status, t); });
       return r.text().then(function (t) { var j = {}; try { j = t ? JSON.parse(t) : {}; } catch (e) {} if (!r.ok) throw errorGH(r.status, j.message || t); return j; });
@@ -327,7 +326,7 @@ function publicar(cand, mensaje, avisoId, alTerminar) {
   var textos = {}; textos[CONFIG.datos] = JSON.stringify(cand, null, 1) + '\n';
   return confirmarCambios(textos, imgs, borrar, mensaje).then(function (c) {
     estado.datos = cand; nuevasImagenes = {}; estado.cambiosSinGuardar = false;
-    galeria('refrescar', { sha: c.sha }).catch(function () {});   // el servidor de pagos lee los precios nuevos de inmediato
+    galeria('refrescar', { sha: c.sha }).catch(function (e) { aviso('aviso-panel', 'alerta', 'Se publicó, pero el servidor de pagos no confirmó los datos nuevos (' + e.message + ') Durante unos minutos puede seguir cobrando el precio anterior.'); });   // el servidor de pagos lee los precios nuevos de inmediato
     cargando(false);
     if (alTerminar) alTerminar();
     aviso('aviso-panel', 'ok', '✔ Publicado. La galería se actualiza en 1 o 2 minutos (si no ve el cambio, recargue la página de la galería).');
@@ -344,7 +343,7 @@ function publicar(cand, mensaje, avisoId, alTerminar) {
 /* ---------- Servidor de pedidos (skynetgenesis.com/galeria-api) ---------- */
 function galeria(accion, datos) {
   datos = datos || {}; datos.accion = accion; datos.llave = estado.llave;
-  return fetch(CONFIG.galeria + 'admin.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos), cache: 'no-store' })
+  return fetch(CONFIG.galeria + 'admin.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos), cache: 'no-store', signal: AbortSignal.timeout(60000) })
     .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'El servidor de pedidos respondió con un error (' + r.status + ').' }; }).then(function (j) { if (!j.ok) { var e = new Error(j.error || 'Error del servidor de pedidos.'); e.status = r.status; e.datos = j; throw e; } return j; }); },
       function () { throw new Error('No se pudo conectar con el servidor de pedidos (skynetgenesis.com/galeria-api). Revise su internet; si sigue igual, puede que el servidor aún no esté instalado.'); });
 }
@@ -362,7 +361,7 @@ function subirArchivo(clave, archivo, alProgreso) {
 /* ---------- Ingreso (correo y contraseña por el servicio central de SkyNet Genesis) ---------- */
 function api(accion, datos) {
   datos = datos || {}; datos.sitio = CONFIG.sitioId; datos.accion = accion;
-  return fetch(CONFIG.ingreso + '?sitio=' + encodeURIComponent(CONFIG.sitioId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos), cache: 'no-store' })
+  return fetch(CONFIG.ingreso + '?sitio=' + encodeURIComponent(CONFIG.sitioId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos), cache: 'no-store', signal: AbortSignal.timeout(45000) })
     .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.ok) { var e = new Error(j.error || 'No se pudo conectar con el servicio de ingreso. Intente de nuevo.'); e.status = r.status; throw e; } return j; }); },
       function () { throw new Error('No hay conexión a internet. Intente de nuevo.'); });
 }
@@ -374,7 +373,7 @@ function cargarPanel(llave) {
   cargando(true, 'Entrando…');
   gh('').then(function (repo) {
     if (repo.permissions && !repo.permissions.push) throw errorGH(403);
-    return Promise.all([refActual(), leerArchivo(CONFIG.datos)]);
+    return refActual().then(function (s) { return gh('/contents/' + CONFIG.datos + '?ref=' + s, { accept: 'application/vnd.github.raw' }).then(function (t) { return [s, t]; }); });
   }).then(function (r) {
     estado.commitBase = r[0];
     estado.datos = JSON.parse(r[1]);
@@ -416,14 +415,14 @@ $('btn-clave-nueva').onclick = function () {
   if (c1 !== c2) { aviso('aviso-nueva', 'error', 'Las dos contraseñas no coinciden.'); return; }
   var codigo = (location.hash.match(/clave=([a-f0-9]+)/) || [])[1] || '';
   cargando(true, 'Guardando…');
-  api('fijar', { codigo: codigo, clave: c1, recordar: true }).then(function (r) {
+  api('fijar', { codigo: codigo, clave: c1, recordar: false }).then(function (r) {
     history.replaceState(null, '', location.pathname); $('nueva-clave').value = $('nueva-clave2').value = '';
-    guardarSesion(r.sesion, true); trasIngreso(r);
+    guardarSesion(r.sesion, false); trasIngreso(r);
   }).catch(function (e) { cargando(false); aviso('aviso-nueva', 'error', e.message); });
 };
 $('btn-llave').onclick = function () {
   var llave = $('llave').value.trim();
-  if (!/^(github_pat_|ghp_)/.test(llave)) { aviso('aviso-llave', 'error', 'Eso no parece una llave de GitHub. Debe empezar por «github_pat_».'); return; }
+  if (!/^github_pat_/.test(llave)) { aviso('aviso-llave', 'error', 'Eso no parece una llave de GitHub. Debe empezar por «github_pat_».'); return; }
   cargando(true, 'Comprobando la llave…');
   api('guardar_llave', { sesion: leerLS(CONFIG.claveLocal), llave: llave }).then(function (r) { $('llave').value = ''; cargarPanel(r.llave); })
     .catch(function (e) { cargando(false); if (e.status === 401) { borrarLS(CONFIG.claveLocal); verCaja('caja-entrar'); aviso('aviso-ingreso', 'error', e.message); return; } aviso('aviso-llave', 'error', e.message); });
@@ -539,8 +538,10 @@ var COLECCIONES = {
 var edicion = {}; // por colección: { item, nuevo }
 function pintarColeccion(col) {
   var C = COLECCIONES[col], cont = document.querySelector('[data-panel="' + col + '"]');
+  var prev = $('editor-' + col), conservar = prev && estado.cambiosSinGuardar && !prev.classList.contains('oculto');
   cont.innerHTML = '<div class="caja"><div class="cabeza"><h2 style="margin:0">' + esc(C.titulo) + '</h2></div><p class="ayuda">' + esc(C.ayuda) + '</p><div id="aviso-' + col + '"></div><div class="lista" id="lista-' + col + '" style="margin-top:12px"></div></div><div class="caja oculto" id="editor-' + col + '"></div>';
-  var cab = cont.querySelector('.cabeza'); cab.appendChild(boton(C.nuevo, 'b-accion', function () { abrirEditor(col, null); }));
+  if (conservar) $('editor-' + col).replaceWith(prev); // no perder lo que se está escribiendo
+  var cab = cont.querySelector('.cabeza'); cab.appendChild(boton(C.nuevo, 'b-accion', function () { if (!hayAbierto(col)) abrirEditor(col, null); }));
   var ul = $('lista-' + col), lista = estado.datos[col];
   if (!lista.length) { ul.innerHTML = '<div class="aviso info">Todavía no hay ninguna ' + (col === 'libros' ? 'obra en la biblioteca' : C.nombre) + '. Pulse «' + esc(C.nuevo.replace('+ ', '')) + '».</div>'; return; }
   lista.forEach(function (x, i) {
@@ -556,20 +557,22 @@ function pintarColeccion(col) {
         galeria(esV ? 'liberar_joya' : 'vender_joya', { joya: x.id }).then(function (r) { estado.vendidas = r.vendidas || []; pintarColeccion('joyas'); toast(esV ? '✔ La joya volvió a la venta' : '✔ Marcada como VENDIDA'); }).catch(function (e) { aviso('aviso-joyas', 'error', e.message); });
       }));
     }
-    acc.appendChild(boton('Editar', 'b-principal b-chico', function () { abrirEditor(col, x); }));
+    acc.appendChild(boton('Editar', 'b-principal b-chico', function () { if (!hayAbierto(col)) abrirEditor(col, x); }));
     acc.appendChild(boton('Eliminar', 'b-peligro b-chico', function () {
+      if (hayAbierto(col)) return;
       if (!confirm('¿Eliminar «' + x.titulo + '» de la galería? Esto no se puede deshacer.')) return;
       var cand = clonar(estado.datos); cand[col] = cand[col].filter(function (y) { return y.id !== x.id; });
       publicar(cand, 'Eliminado de ' + col + ': ' + x.titulo, 'aviso-' + col, function () {
         pintarColeccion(col);
-        // su archivo de descarga ya no sirve: se borra del servidor
-        (col === 'obras' ? ['obra:' + x.id] : col === 'libros' ? ['libro:' + x.id + ':pdf', 'libro:' + x.id + ':epub'] : []).forEach(function (k) { galeria('borrar_archivo', { clave: k }).catch(function () {}); });
+        // el archivo de descarga se conserva: los clientes que ya pagaron tienen 30 días para bajarlo
       });
     }));
     it.appendChild(acc); ul.appendChild(it);
   });
 }
+function hayAbierto(col) { if (!estado.cambiosSinGuardar) return false; aviso('aviso-' + col, 'alerta', 'Tiene un cambio abierto sin publicar. Publíquelo o descártelo primero.'); return true; }
 function mover(col, i, d) {
+  if (hayAbierto(col)) return;
   var cand = clonar(estado.datos), l = cand[col], t = l[i]; l[i] = l[i + d]; l[i + d] = t;
   publicar(cand, 'Orden cambiado en ' + col, 'aviso-' + col, function () { pintarColeccion(col); });
 }
@@ -668,14 +671,14 @@ $('btn-guardar-precios').onclick = function () {
   var bajo = false;
   if (bajo && !confirm('Con estos precios la utilidad de alguna lámina queda por debajo del 80 %. ¿Publicar de todos modos?')) return;
   var cand = clonar(estado.datos); cand.precios = Object.assign({}, cand.precios, v); cand.revisionPrecios = hoyISO();
-  publicar(cand, 'Precios actualizados', 'aviso-precios', function () { pintarPrecios(); aviso('aviso-precios', 'ok', '✔ Precios publicados. El servidor de pagos ya cobra los nuevos valores.'); });
+  publicar(cand, 'Precios actualizados', 'aviso-precios', function () { pintarPrecios(); aviso('aviso-precios', 'ok', '✔ Precios publicados.'); });
 };
 
 /* ---------- Pedidos ---------- */
 var ESTADOS = {};
 function cargarPedidos() {
   aviso('aviso-pedidos', 'info', 'Cargando pedidos…');
-  Promise.all([galeria('resumen'), galeria('pedidos', { estado: $('f-estado').value || 'activos', buscar: $('f-buscar').value })]).then(function (r) {
+  Promise.all([galeria('resumen'), galeria('pedidos', { estado: $('f-estado').options.length ? $('f-estado').value : 'activos', buscar: $('f-buscar').value })]).then(function (r) {
     ESTADOS = r[0].estados || {}; aviso('aviso-pedidos', '', '');
     if (!$('f-estado').options.length) {
       $('f-estado').innerHTML = '<option value="activos">Todos los vigentes</option><option value="">Todos (incluye vencidos)</option>' + Object.keys(ESTADOS).map(function (k) { return '<option value="' + k + '">' + esc(ESTADOS[k]) + '</option>'; }).join('');
@@ -711,11 +714,11 @@ function abrirPedido(id) {
 function pintarPedido(p) {
   var d = $('detalle-pedido'), c = p.cliente || {};
   var lam = p.items.some(function (i) { return i.f === 'l30' || i.f === 'l50'; }), joy = p.items.filter(function (i) { return i.f === 'joya'; });
-  var h = '<div class="cabeza"><h2 style="margin:0">Pedido ' + esc(p.id) + '</h2><span class="chip ' + p.estado + '">' + esc(p.estadoTxt) + '</span></div>';
+  var h = '<div class="cabeza"><h2 style="margin:0">Pedido ' + esc(p.id) + '</h2><span class="chip ' + esc(p.estado) + '">' + esc(p.estadoTxt) + '</span></div>';
   h += '<table class="tabla">' + p.items.map(function (i) { return '<tr><td>' + esc(i.titulo) + '<br><span class="ayuda">' + esc({ dig: 'Descarga digital', l30: 'Lámina 30 × 40', l50: 'Lámina 50 × 70', lib: 'Libro digital', joya: 'Joya', prueba: 'Prueba' }[i.f] || i.f) + '</span></td><td style="text-align:right">' + pesos(i.precio) + '</td></tr>'; }).join('')
     + '<tr><th>Total</th><th style="text-align:right">' + pesos(p.total) + (p.pagado ? ' · Bold cobró ' + pesos(p.valor_pagado) : '') + '</th></tr></table>';
   h += '<div class="fila" style="margin-top:12px"><div><b>Cliente</b><br>' + esc(c.nombre) + '<br>' + esc(c.correo) + '<br>' + esc(c.celular) + (c.celular ? ' · <a href="https://wa.me/57' + esc(String(c.celular).replace(/\D/g, '').replace(/^57/, '')) + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + '</div>'
-    + '<div>' + (c.direccion ? '<b>Envío</b><br>' + esc(c.direccion) + (c.direccion2 ? '<br>' + esc(c.direccion2) : '') + '<br>' + esc(c.ciudad) + ', ' + esc(c.departamento) + '<br>Código postal ' + esc(c.postal) : '<b>Entrega</b><br>Solo digital (por correo)') + '</div></div>';
+    + '<div>' + (c.direccion ? '<b>Envío</b><br>' + esc(c.direccion) + (c.direccion2 ? '<br>' + esc(c.direccion2) : '') + (c.barrio ? '<br>Barrio ' + esc(c.barrio) : '') + (c.cedula ? '<br>Cédula ' + esc(c.cedula) : '') + '<br>' + esc(c.ciudad) + ', ' + esc(c.departamento) + (c.postal ? '<br>Código postal ' + esc(c.postal) : '') : '<b>Entrega</b><br>Solo digital (por correo)') + '</div></div>';
   h += '<p class="ayuda">Creado: ' + fechaHora(p.creado) + (p.pagado ? ' · Pagado: ' + fechaHora(p.pagado) + ' · Pago Bold ' + esc(p.pago_id) : '') + (p.bold_orden ? ' · Orden ' + esc(p.bold_orden) : '') + '</p>';
   if (lam) h += '<p><b>Láminas para imprimir:</b> descargue cada archivo, imprímalo en la mejor calidad y envíelo en empaque especial por Interrapidísimo con seguro.</p><ul>' + (p.imprimir || []).map(function (x) { return '<li>' + esc(x.titulo) + ' · ' + esc(x.formato) + ' · <a href="' + esc(x.url) + '" target="_blank" rel="noopener">Descargar archivo para imprimir</a></li>'; }).join('') + '</ul>';
   if (p.descargas && p.descargas.length) h += '<p><b>Descargas</b></p><ul>' + p.descargas.map(function (x) { return '<li>' + esc(x.nombre) + ' · usada ' + x.usos + ' de 5 · vence ' + new Date(x.vence * 1000).toLocaleDateString('es-CO') + '</li>'; }).join('') + '</ul>';
@@ -727,7 +730,8 @@ function pintarPedido(p) {
   d.innerHTML = h; d.classList.remove('oculto');
   var acc = $('acc-detalle'), hacer = function (accion, datos, txt) {
     cargando(true, 'Un momento…');
-    galeria(accion, Object.assign({ id: p.id }, datos || {})).then(function (r) { cargando(false); pintarPedido(r.pedido); toast(txt || r.msg || '✔ Listo'); cargarPedidos(); })
+    var g = $('d-guia').value, n = $('d-nota').value;
+    galeria(accion, Object.assign({ id: p.id }, datos || {})).then(function (r) { cargando(false); pintarPedido(r.pedido); if (accion !== 'actualizar') { $('d-guia').value = g; $('d-nota').value = n; } toast(txt || r.msg || '✔ Listo'); cargarPedidos(); })
       .catch(function (e) { cargando(false); aviso('aviso-detalle', 'error', e.message); if (e.datos && e.datos.pedido) setTimeout(function () { pintarPedido(e.datos.pedido); aviso('aviso-detalle', 'error', e.message); }, 0); });
   };
   acc.appendChild(boton('← Volver a la lista', 'b-borde', function () { d.classList.add('oculto'); window.scrollTo(0, 0); }));
@@ -742,7 +746,7 @@ function pintarPedido(p) {
     if (!confirm('¿Quitar el sello «Vendida» de ' + joy.map(function (j) { return j.titulo; }).join(', ') + '?')) return;
     Promise.all(joy.map(function (j) { return galeria('liberar_joya', { joya: j.id }); })).then(function () { toast('✔ La joya volvió a la venta'); }).catch(function (e) { aviso('aviso-detalle', 'error', e.message); });
   }));
-  acc.appendChild(boton('Guardar cambios', 'b-principal', function () { hacer('actualizar', { estado: $('d-estado').value, guia: $('d-guia').value, nota: $('d-nota').value }, '✔ Pedido actualizado'); }));
+  acc.appendChild(boton('Guardar cambios', 'b-principal', function () { var e = $('d-estado').value; hacer('actualizar', { estado: e === p.estado ? undefined : e, guia: $('d-guia').value, nota: $('d-nota').value }, '✔ Pedido actualizado'); }));
   acc.appendChild(boton('Guardar y avisar al cliente', 'b-accion', function () {
     if ($('d-estado').value !== 'enviado' || !$('d-guia').value.trim()) { aviso('aviso-detalle', 'error', 'Para avisar al cliente, ponga el estado «Enviado» y escriba el número de guía.'); return; }
     hacer('actualizar', { estado: 'enviado', guia: $('d-guia').value, nota: $('d-nota').value, avisar: 1 }, '✔ Guardado y correo enviado al cliente');

@@ -33,14 +33,22 @@ function conTiempo(url, op = {}, ms = 20000) {
   return fetch(url, { ...op, signal: ctl.signal }).finally(() => clearTimeout(t));
 }
 
+// ¿el artículo del pedido todavía se puede comprar?
+function vigente(i) {
+  const a = articulo(i); if (!a || precio(i) <= 0) return false;
+  if (i.f === 'joya') return a.disponible !== false && !vendida(i.id);
+  if (i.f === 'lib') return !a.pronto && libroListo(i.id);
+  return obraLista(i.id) && !(i.f === 'l50' && a.l50 === false);
+}
 async function iniciar() {
-  try { C = await fetch('catalogo.json?v=' + Date.now()).then(r => r.json()); C.obras = (C.obras || []).filter(o => o.disponible !== false); C.libros = C.libros || []; C.precios = C.precios || {}; }
+  try { C = await conTiempo('catalogo.json?v=' + Date.now(), {}, 30000).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); C.obras = (C.obras || []).filter(o => o.disponible !== false); C.libros = C.libros || []; C.precios = C.precios || {}; }
   catch (e) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<p class="error" style="padding:20px;text-align:center">No pudimos cargar la galería. Revise su conexión y recargue la página.</p>'); return; }
-  bolsa = bolsa.filter(i => articulo(i)); // quita lo que ya no existe en el catálogo
+  bolsa = bolsa.filter(vigente); // quita lo que ya no se vende
   guardar(); hero(); vitrina(); filtros(); iniciarBusqueda(); muro(); estante(); retorno();
   try {
     const r = await conTiempo(API + 'estado.php', {}, 8000).then(r => r.json());
-    if (r && r.ok) { E = r; const antes = bolsa.length; bolsa = bolsa.filter(i => !(i.f === 'joya' && vendida(i.id))); if (bolsa.length !== antes) guardar(); vitrina(); estante(); }
+    if (r && r.ok) { E = r; const antes = bolsa.length; bolsa = bolsa.filter(vigente); vitrina(); estante();
+      if (bolsa.length !== antes) { guardar(); if (!$('#cajon').hidden) verBolsa('Quitamos de su pedido artículos que ya no están disponibles.'); } }
   } catch (e) { /* sin servidor: la tienda se ve igual y el pedido lo valida el servidor */ }
 }
 // ---------- portada ----------
@@ -255,11 +263,18 @@ function revisarForm(f) {
   if (!d.acepta) return 'Para continuar, acepte los términos y la política de privacidad.';
   return '';
 }
+let pagando = false;
 async function pagar() {
+  if (pagando) return;
+  pagando = true;
+  try { await prepararPago(); } finally { pagando = false; const c = $('#cajon .cuerpo'); if (c) c.inert = false; }
+}
+async function prepararPago() {
   const f = $('#formPedido'); if (!f) return;
   const err = revisarForm(f); if (err) { verBolsa(err); return; }
   const btn = $('#pagar'); btn.disabled = true; btn.textContent = 'Preparando el pago…';
-  const cliente = Object.fromEntries(new FormData(f));
+  const cliente = Object.fromEntries(new FormData(f)), foto = JSON.stringify(bolsa);
+  $('#cajon .cuerpo').inert = true; // el pedido no cambia mientras se prepara el pago
   try { sessionStorage.setItem('gr-datos', JSON.stringify({ ...cliente, acepta: '' })); } catch (e) {}
   const total = bolsa.reduce((s, i) => s + precio(i), 0);
   let r;
@@ -283,6 +298,7 @@ async function pagar() {
       fetch(API + 'pedido.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'orden', pedido: r.pedido, token: r.token, orden: cfgBold.orderId }) }).catch(() => {});
     }
     await cargarBold();
+    if (JSON.stringify(bolsa) !== foto) { verBolsa('Su pedido cambió mientras se preparaba el pago. Revíselo y pulse «Pagar en línea» de nuevo. No se hizo ningún cobro.'); return; }
     new BoldCheckout(cfgBold).open();
     btn.disabled = false; btn.textContent = 'Pagar en línea';
   } catch (e) {
@@ -291,13 +307,13 @@ async function pagar() {
 }
 function cargarBold() {
   if (window.BoldCheckout) return Promise.resolve();
-  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://checkout.bold.co/library/boldPaymentButton.js'; s.onload = ok; s.onerror = mal; document.head.appendChild(s); });
+  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'https://checkout.bold.co/library/boldPaymentButton.js'; s.onload = ok; s.onerror = mal; setTimeout(() => mal(new Error('Bold no respondió')), 20000); document.head.appendChild(s); });
 }
 // ---------- regreso desde Bold ----------
 function retorno() {
   const q = new URLSearchParams(location.search), ref = q.get('bold-order-id'), st = (q.get('bold-tx-status') || '').toLowerCase();
   if (!ref) return;
-  history.replaceState(null, '', location.pathname + location.hash);
+  const limpiarUrl = () => history.replaceState(null, '', location.pathname + location.hash); // solo al final: si recarga antes, se vuelve a consultar
   let ult = {}; try { ult = JSON.parse(localStorage.getItem('gr-ultimo') || '{}'); } catch (e) {}
   const rechazado = ['rejected', 'failed', 'voided'].includes(st);
   const pintar = (titulo, texto, extra = '') => {
@@ -305,8 +321,8 @@ function retorno() {
       <p class="sobre">Pedido ${esc(ult.p || ref)}</p><h2>${titulo}</h2><p>${texto}</p>${extra}</div>`;
     $('#modal .cerrar').onclick = cerrar; abrir($('#modal'));
   };
-  if (rechazado) { pintar('El pago no se completó', 'No se realizó ningún cobro. Su pedido sigue guardado: puede intentarlo de nuevo cuando quiera.', '<button class="btn oro" id="reint">Volver a mi pedido</button>'); $('#reint').onclick = () => verBolsa(); return; }
-  if (!ult.p) { pintar('Gracias por su compra', 'Si el pago fue aprobado, le llegará un correo con el resumen y sus descargas en pocos minutos. ¿Dudas? WhatsApp 304 437 5758.'); return; }
+  if (rechazado) { limpiarUrl(); pintar('El pago no se completó', 'No se realizó ningún cobro. Su pedido sigue guardado: puede intentarlo de nuevo cuando quiera.', '<button class="btn oro" id="reint">Volver a mi pedido</button>'); $('#reint').onclick = () => verBolsa(); return; }
+  if (!ult.p) { limpiarUrl(); pintar('Gracias por su compra', 'Si el pago fue aprobado, le llegará un correo con el resumen y sus descargas en pocos minutos. ¿Dudas? WhatsApp 304 437 5758.'); return; }
   pintar('Confirmando su pago…', 'Estamos recibiendo la confirmación del pago. Esto toma unos segundos.', '<div class="rueda"></div>');
   let n = 0;
   const consultar = async () => {
@@ -314,7 +330,7 @@ function retorno() {
     let r = null;
     try { r = await conTiempo(API + 'volver.php?' + new URLSearchParams({ p: ult.p, t: ult.t, ref }), {}, 20000).then(x => x.json()); } catch (e) {}
     if (r && r.ok && r.pagado) {
-      bolsa = []; guardar();
+      limpiarUrl(); bolsa = []; guardar();
       const dl = (r.descargas || []).map(d => `<li><a href="${esc(d.url)}">${esc(d.nombre)}</a></li>`).join('');
       pintar('Gracias por su compra', `Su pago fue aprobado. Le enviamos el resumen a <b>${esc(r.correo)}</b> (revise también la carpeta de spam).`,
         (dl ? `<p class="sobre" style="margin-top:20px">Sus descargas</p><ul class="descargas">${dl}</ul><p class="aviso">Cada enlace sirve 5 veces durante 30 días. También están en su correo.</p>` : '')
@@ -322,8 +338,9 @@ function retorno() {
         + (r.estado === 'por_enviar' ? '<p class="aviso">Su joya sale por Interrapidísimo con seguro; le enviaremos la guía a su correo.</p>' : ''));
       return;
     }
-    if (r && r.ok && ['cancelado', 'vencido'].includes(r.estado)) { pintar('El pago no se completó', 'No se realizó ningún cobro.'); return; }
+    if (r && r.ok && ['cancelado', 'vencido'].includes(r.estado) && st !== 'approved') { limpiarUrl(); pintar('El pago no se completó', 'No se realizó ningún cobro.'); return; }
     if (n < 8) { setTimeout(consultar, 4000); return; }
+    limpiarUrl(); if (st === 'approved') { bolsa = []; guardar(); } // pagado: no invitar a pagar dos veces
     pintar(st === 'approved' ? 'Pago recibido' : 'Estamos esperando la confirmación',
       (st === 'approved' ? 'Su pago fue aprobado y lo estamos registrando. ' : 'Aún no recibimos la confirmación del pago. Si el pago se aprobó, ') + 'Le llegará un correo con el resumen y sus descargas en unos minutos. Si no le llega en una hora, escríbanos al WhatsApp 304 437 5758 con el número de pedido.');
   };
