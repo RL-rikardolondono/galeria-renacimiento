@@ -13721,12 +13721,16 @@
   },
   {
    "id": "joya25",
-   "titulo": "Cruz de Fe",
+   "titulo": "Universo Verde",
    "img": "img/joyas/joya25.jpg",
-   "precio": 290000,
-   "detalle": "Cruz de plata ley 925 italiana con una esfera de esmeralda natural, con su cadena de plata.",
+   "precio": 419800,
+   "detalle": "Cruz de plata ley 925 italiana con una esfera de esmeralda natural colombiana de Muzo, con su cadena de plata.",
    "disponible": true,
-   "tipo": "Dije"
+   "tipo": "Dije",
+   "fotos": [
+    "img/joyas/joya25.jpg"
+   ],
+   "descripcion": "Cruz de plata ley 925 italiana con una esfera de esmeralda natural colombiana de Muzo, con su cadena de plata. Peso: 2,85g"
   },
   {
    "id": "joya26",
